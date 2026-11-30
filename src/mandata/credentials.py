@@ -38,6 +38,10 @@ def bounds_hash(mandate: Mandate) -> str:
         str(b.velocity_limit),
         "" if b.total_budget is None else str(b.total_budget),
         str(b.budget_window_days),
+        # MMF v0.5 draft: clamp lives inside bounds so the principal signs it.
+        # Omitted when false/absent, so existing bounds_hash values and golden
+        # credential vectors stay byte-identical.
+        *(["true"] if b.clamp else []),
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

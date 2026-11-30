@@ -167,14 +167,13 @@ No new event. The existing `DECISION` record is used.
 - `REPLAY` records for a clamped decision carry the same fields as the stored
   decision.
 
-**Canonical payload (OPEN).** To keep every existing record hash unchanged,
+**Canonical payload.** To keep every existing record hash unchanged,
 the extra fields are included in the canonical serialization **only when
 `clamped` is true**, inserted as three length prefixed fields (`true`,
 `requested_amount`, `effective_cap`) immediately before `prev_hash`. Records
-with `clamped` false serialize exactly as in v0.3.24. This needs a new
-evidence hash vector before it can be agreed. It is not included in this
-draft because the hash must be produced by an implementation, not written by
-hand.
+with `clamped` false serialize exactly as in v0.3.24. Golden vectors KE01 to
+KE03 in `spec/drafts/vectors/clamp-evidence.json` pin the serialization;
+they were produced by the reference implementation, not written by hand.
 
 ## 7. Idempotency and replay (amends §5.3)
 
@@ -273,12 +272,19 @@ mistakes, both covered by vectors:
    denial (for example `BUDGET`) must record the amount the caller submitted,
    not the intermediate clamped value (K06, K13).
 
-## 13. Not yet covered
+## 13. Status of the draft surface
 
-- Evidence hash vectors for clamped records (section 6).
+Done since the freeze:
+
+- Evidence hash vectors KE01–KE03 in `clamp-evidence.json` (section 6).
+- JSON schema: `bounds.clamp` added to `spec/mmf.schema.json`.
+- Reference implementation: `Bounds.clamp`, effective-amount resolution in
+  `enforce`, clamp fields on `Decision`/`EvidenceRecord`/`TxRecord`, and the
+  canonical-payload extension — all 26 decision vectors and 3 hash vectors
+  pass in `tests/test_clamp.py`. TS port updated in `ts/src/index.ts`.
+
+Still open:
+
 - The `claim` operation when the stored authorization was clamped and the
   claim arrives after the caller has retried the tail.
-- JSON schema changes (`spec/mmf.schema.json`).
-- Reference implementation and changelog.
-
-These follow once the shape in section 11 converges.
+- Changelog entry on release.

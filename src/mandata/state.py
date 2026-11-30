@@ -34,6 +34,14 @@ AUTHORIZED, CLAIMED, SETTLED, VOIDED, DENIED = (
 
 @dataclass(frozen=True)
 class TxRecord:
+    """The stored request plus the decision the gate recorded for it.
+
+    ``amount`` is the **requested** amount — request equality (MMF §5.3) is
+    evaluated on it. When ``clamped`` is true the authorized instruction is
+    ``effective_amount``, resolved against ``effective_cap`` at decision time
+    (MMF v0.5 draft); ``claim`` binds to that amount, not the requested one.
+    """
+
     tx_id: str
     mandate_id: str
     payee: str
@@ -42,6 +50,15 @@ class TxRecord:
     allowed: bool
     check: str
     status: str
+    clamped: bool = False
+    requested_amount: int | None = None
+    effective_amount: int | None = None
+    effective_cap: int | None = None
+
+    @property
+    def authorized_amount(self) -> int | None:
+        """The amount the rail instruction must carry (effective when clamped)."""
+        return self.effective_amount if self.clamped else self.amount
 
     def same_request(self, mandate_id: str, payee: str, amount, currency) -> bool:
         return (self.mandate_id, self.payee, self.amount, self.currency) == (
@@ -191,6 +208,15 @@ class SQLiteStore:
             "payee TEXT, amount INTEGER, currency TEXT, allowed INTEGER, check_id TEXT, "
             "status TEXT)"
         )
+        tcols = {r[1] for r in self._conn.execute("PRAGMA table_info(txs)")}
+        for col, ddl in (
+            ("clamped", "INTEGER NOT NULL DEFAULT 0"),
+            ("requested_amount", "INTEGER"),
+            ("effective_amount", "INTEGER"),
+            ("effective_cap", "INTEGER"),
+        ):  # migrate a pre-0.5 store
+            if col not in tcols:
+                self._conn.execute(f"ALTER TABLE txs ADD COLUMN {col} {ddl}")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS evidence ("
             "seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT, tx_id TEXT, "
@@ -202,6 +228,13 @@ class SQLiteStore:
         for col in ("currency", "status"):  # migrate a pre-0.4.2 store
             if col not in ecols:
                 self._conn.execute(f"ALTER TABLE evidence ADD COLUMN {col} TEXT")
+        for col, ddl in (
+            ("clamped", "INTEGER NOT NULL DEFAULT 0"),
+            ("requested_amount", "INTEGER"),
+            ("effective_cap", "INTEGER"),
+        ):  # migrate a pre-0.5 store
+            if col not in ecols:
+                self._conn.execute(f"ALTER TABLE evidence ADD COLUMN {col} {ddl}")
         self._lock = threading.RLock()
         self._depth = 0
 
@@ -264,18 +297,23 @@ class SQLiteStore:
     def get_tx(self, tx_id: str) -> TxRecord | None:
         with self._lock:
             row = self._conn.execute(
-                "SELECT tx_id, mandate_id, payee, amount, currency, allowed, check_id, status "
+                "SELECT tx_id, mandate_id, payee, amount, currency, allowed, check_id, "
+                "status, clamped, requested_amount, effective_amount, effective_cap "
                 "FROM txs WHERE tx_id = ?",
                 (tx_id,),
             ).fetchone()
         if row is None:
             return None
-        return TxRecord(*row[:5], bool(row[5]), row[6], row[7])
+        return TxRecord(*row[:5], bool(row[5]), row[6], row[7],
+                        bool(row[8]), row[9], row[10], row[11])
 
     def put_tx(self, tx: TxRecord) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO txs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO txs "
+                "(tx_id, mandate_id, payee, amount, currency, allowed, check_id, "
+                "status, clamped, requested_amount, effective_amount, effective_cap) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     tx.tx_id,
                     tx.mandate_id,
@@ -285,6 +323,10 @@ class SQLiteStore:
                     int(tx.allowed),
                     tx.check,
                     tx.status,
+                    int(tx.clamped),
+                    tx.requested_amount,
+                    tx.effective_amount,
+                    tx.effective_cap,
                 ),
             )
 
@@ -299,8 +341,9 @@ class SQLiteStore:
             self._conn.execute(
                 "INSERT INTO evidence (event, tx_id, mandate_id, agent, payee, "
                 "amount, currency, allowed, check_id, status, ts, prev_hash, "
-                "hash, detail, reference, signature) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "hash, detail, reference, signature, clamped, requested_amount, "
+                "effective_cap) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.event,
                     record.tx_id,
@@ -318,6 +361,9 @@ class SQLiteStore:
                     record.detail,
                     record.reference,
                     record.signature,
+                    int(record.clamped),
+                    record.requested_amount,
+                    record.effective_cap,
                 ),
             )
 
@@ -328,7 +374,8 @@ class SQLiteStore:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT event, tx_id, mandate_id, agent, payee, amount, currency, "
-                "allowed, check_id, status, ts, prev_hash, detail, reference, signature "
+                "allowed, check_id, status, ts, prev_hash, detail, reference, signature, "
+                "clamped, requested_amount, effective_cap "
                 "FROM evidence ORDER BY seq"
             ).fetchall()
         return [
@@ -348,6 +395,9 @@ class SQLiteStore:
                 tx_id=r[1],
                 event=r[0],
                 signature=r[14] or "",
+                clamped=bool(r[15]),
+                requested_amount=r[16],
+                effective_cap=r[17],
             )
             for r in rows
         ]

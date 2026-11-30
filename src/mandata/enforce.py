@@ -118,11 +118,22 @@ def enforce(
                 chain_error = chain_error or chain2_err2 or "delegation chain mutated during evaluation"
                 chain = chain2 or [mandate]
         replayed = False
+        # Record fields: a denial and every non-clamped outcome carry the
+        # requested amount; a clamped decision carries the effective amount
+        # plus the request and the cap applied (MMF v0.5 draft §6).
+        rec_amount, rec_clamped, rec_requested, rec_cap = stored_amount, False, None, None
         if prior is not None and prior.same_request(
             mandate.mandate_id, payee, stored_amount, currency
         ):
             check, allowed, status, replayed = prior.check, prior.allowed, prior.status, True
             detail, event = f"idempotent replay of {tx_id} ({prior.status})", "REPLAY"
+            # A replay returns the stored decision — including the cap that
+            # applied at decision time, not a re-resolved one (MMF v0.5 §7).
+            if prior.clamped:
+                rec_amount = prior.effective_amount
+                rec_clamped = True
+                rec_requested = prior.requested_amount
+                rec_cap = prior.effective_cap
         elif prior is not None:
             check, allowed, status, event = "TX_CONFLICT", False, DENIED, "DECISION"
             detail = f"tx_id {tx_id} was already used for a different request"
@@ -142,7 +153,7 @@ def enforce(
                 )
             )
         else:
-            check, detail = _evaluate(
+            allowed, check, detail, eff_amount, eff_cap = _evaluate(
                 mandate,
                 chain,
                 payee,
@@ -154,11 +165,19 @@ def enforce(
                 credential,
                 principal_key,
             )
-            allowed, event = check == "WITHIN", "DECISION"
+            event = "DECISION"
             status = AUTHORIZED if allowed else DENIED
             if allowed:
                 for node in chain:
-                    (store or node._state).record(node.mandate_id, at, amount, tx_id)
+                    # The effective amount is reserved on every chain node —
+                    # a clamped spend never reserves the unbounded request
+                    # (MMF v0.5 draft §8).
+                    (store or node._state).record(node.mandate_id, at, eff_amount, tx_id)
+            if allowed and eff_cap is not None:
+                rec_amount = eff_amount
+                rec_clamped = True
+                rec_requested = stored_amount
+                rec_cap = eff_cap
             ledger.put_tx(
                 TxRecord(
                     tx_id,
@@ -169,13 +188,17 @@ def enforce(
                     allowed,
                     check,
                     status,
+                    clamped=rec_clamped,
+                    requested_amount=rec_requested,
+                    effective_amount=rec_amount if rec_clamped else None,
+                    effective_cap=rec_cap,
                 )
             )
         record = log.append(
             mandate_id=mandate.mandate_id,
             agent=mandate.agent,
             payee=payee,
-            amount=stored_amount,
+            amount=rec_amount,
             allowed=allowed,
             check=check,
             timestamp=at,
@@ -184,6 +207,9 @@ def enforce(
             event=event,
             currency=currency or "",
             status=status,
+            clamped=rec_clamped,
+            requested_amount=rec_requested,
+            effective_cap=rec_cap,
         )
 
     decision = Decision(
@@ -193,10 +219,14 @@ def enforce(
         check=check,
         tx_id=tx_id,
         payee=payee,
-        amount=stored_amount,
+        amount=rec_amount,
         currency=currency,
         replayed=replayed,
         status=status,
+        clamped=rec_clamped,
+        requested_amount=rec_requested,
+        effective_amount=rec_amount if rec_clamped else None,
+        effective_cap=rec_cap,
     )
     for hook in hooks:
         hook(decision)
@@ -261,10 +291,12 @@ def claim(
         elif tx.status != AUTHORIZED:
             err = f"cannot claim {tx_id}: status is {tx.status}, not AUTHORIZED"
             cause = "STATUS"
-        elif (tx.payee, tx.amount, tx.currency) != (payee, amount, currency):
+        elif (tx.payee, tx.authorized_amount, tx.currency) != (payee, amount, currency):
+            # Claim binds the EFFECTIVE amount (MMF v0.5 draft §8): on a
+            # clamped authorization the requested amount cannot bind.
             err = (
                 f"instruction ({payee!r}, {amount!r}, {currency!r}) does not bind to "
-                f"authorized transaction {tx_id} ({tx.payee!r}, {tx.amount!r}, {tx.currency!r})"
+                f"authorized transaction {tx_id} ({tx.payee!r}, {tx.authorized_amount!r}, {tx.currency!r})"
             )
             cause = "BINDING"
         else:
@@ -317,7 +349,7 @@ def claim(
                 mandate_id=mandate.mandate_id,
                 agent=mandate.agent,
                 payee=tx.payee,
-                amount=tx.amount,
+                amount=tx.authorized_amount,
                 allowed=True,
                 check=tx.check,
                 timestamp=at,
@@ -473,7 +505,7 @@ def _transition(
                 mandate_id=mandate.mandate_id,
                 agent=mandate.agent,
                 payee=tx.payee,
-                amount=tx.amount,
+                amount=tx.authorized_amount,
                 allowed=True,
                 check=tx.check,
                 timestamp=at,
@@ -518,20 +550,27 @@ def _spend(node: Mandate, store, at: float, window_days: int | None) -> tuple[in
 
 
 def _evaluate(mandate, chain, payee, amount, currency, at, store, registry, credential, key):
-    """Return (check_id, advisory_detail). First failure wins (MMF §5)."""
+    """Return (allowed, check_id, advisory_detail, effective_amount, effective_cap).
+
+    First failure wins (MMF §5). ``effective_amount``/``effective_cap`` are
+    set only when the leaf's ``clamp`` bound authorized an over-cap request
+    at the cap; every later check then evaluates the effective amount, and a
+    denial that follows records the requested amount, unclamped (MMF v0.5
+    draft §4, §6).
+    """
     if credential is not None or key is not None:
         if credential is None or key is None:
-            return "CREDENTIAL", "credential and principal_key must both be supplied"
+            return False, "CREDENTIAL", "credential and principal_key must both be supplied", None, None
         from .credentials import verify_credential
 
         creds = credential if isinstance(credential, dict) else {mandate.mandate_id: credential}
         for node in chain:
             node_credential = creds.get(node.mandate_id)
             if node_credential is None:
-                return "CREDENTIAL", f"no credential supplied for {_label(node, mandate)}"
+                return False, "CREDENTIAL", f"no credential supplied for {_label(node, mandate)}", None, None
             ok, why = verify_credential(node_credential, node, key, at=at)
             if not ok:
-                return "CREDENTIAL", f"{_label(node, mandate)}: {why}"
+                return False, "CREDENTIAL", f"{_label(node, mandate)}: {why}", None, None
 
     if registry is not None:
         for node in chain:
@@ -539,44 +578,60 @@ def _evaluate(mandate, chain, payee, amount, currency, at, store, registry, cred
                 revoked = registry.is_revoked(node.mandate_id)
             except Exception as exc:  # noqa: BLE001 — fail closed: any registry fault denies
                 return (
+                    False,
                     "REVOKED_REGISTRY",
                     f"revocation registry unavailable ({exc.__class__.__name__})",
+                    None,
+                    None,
                 )
             if revoked:
-                return "REVOKED_REGISTRY", f"{_label(node, mandate)} revoked (registry)"
+                return False, "REVOKED_REGISTRY", f"{_label(node, mandate)} revoked (registry)", None, None
 
     for node in chain:
         if node.revoked:
-            return "REVOKED", f"{_label(node, mandate)} revoked"
+            return False, "REVOKED", f"{_label(node, mandate)} revoked", None, None
 
     for node in chain:
         if node.is_expired(at):
-            return "EXPIRED", f"{_label(node, mandate)} expired"
+            return False, "EXPIRED", f"{_label(node, mandate)} expired", None, None
 
     if not is_minor_amount(amount):
-        return "NON_POSITIVE", f"amount {amount!r} is not a positive integer in minor units"
+        return False, "NON_POSITIVE", f"amount {amount!r} is not a positive integer in minor units", None, None
 
-    for node in chain:
-        if amount > node.bounds.max_amount:
-            return "CAP_EXCEEDED", f"amount {amount} exceeds cap {node.bounds.max_amount}"
+    # MMF v0.5 draft §3: the cap that applies at decision time is the minimum
+    # over the resolved chain. Under §6 attenuation this is the leaf's
+    # max_amount; the min keeps the rule correct if bounds ever tighten in
+    # place. Only the leaf's clamp can turn the breach into an authorization —
+    # ancestors' clamp values are ignored (leaf governs).
+    cap = min(node.bounds.max_amount for node in chain)
+    eff_amount = amount
+    eff_cap = None
+    if amount > cap:
+        if not mandate.bounds.clamp:
+            return False, "CAP_EXCEEDED", f"amount {amount} exceeds cap {cap}", None, None
+        eff_amount = cap
+        eff_cap = cap
 
     for node in chain:
         if currency != node.bounds.currency:
             return (
+                False,
                 "CURRENCY",
                 f"currency {currency!r} outside mandate ({node.bounds.currency})"
                 if currency
                 else "transaction currency is required",
+                None,
+                None,
             )
 
     for node in chain:
         if node.bounds.allowed_payees and payee not in node.bounds.allowed_payees:
-            return "PAYEE", f"payee '{payee}' not in allowed set"
+            return False, "PAYEE", f"payee '{payee}' not in allowed set", None, None
 
     for node in chain:
         limit = node.bounds.velocity_limit
         if limit and _spend(node, store, at, 1)[0] >= limit:
-            return "VELOCITY", f"{_label(node, mandate)} velocity limit {limit} reached"
+            return False, "VELOCITY", f"{_label(node, mandate)} velocity limit {limit} reached", None, None
 
     for node in chain:
         budget = node.bounds.total_budget
@@ -584,7 +639,15 @@ def _evaluate(mandate, chain, payee, amount, currency, at, store, registry, cred
             _, spent = _spend(node, store, at, node.bounds.budget_window_days)
             # Checked arithmetic (MMF §3.1): an accumulated total beyond
             # 2^53-1 is outside the exact-representation bound — fail safe.
-            if spent + amount > MAX_AMOUNT or spent + amount > budget:
-                return "BUDGET", f"{_label(node, mandate)} budget {budget} would be exceeded"
+            if spent + eff_amount > MAX_AMOUNT or spent + eff_amount > budget:
+                return False, "BUDGET", f"{_label(node, mandate)} budget {budget} would be exceeded", None, None
 
-    return "WITHIN", "within mandate"
+    if eff_cap is not None:
+        return (
+            True,
+            "CAP_EXCEEDED",
+            f"amount {amount} exceeds cap {eff_cap} — clamped to {eff_amount}",
+            eff_amount,
+            eff_cap,
+        )
+    return True, "WITHIN", "within mandate", eff_amount, None

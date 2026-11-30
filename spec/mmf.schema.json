@@ -23,7 +23,8 @@
             "expires_in_days": {"type": "integer", "minimum": 1},
             "velocity_limit": {"type": "integer", "minimum": 0},
             "total_budget": {"oneOf": [{"$ref": "#/$defs/amount"}, {"type": "null"}]},
-            "budget_window_days": {"type": "integer", "minimum": 1, "default": 30}
+            "budget_window_days": {"type": "integer", "minimum": 1, "default": 30},
+            "clamp": {"type": "boolean", "default": false}
           }
         }
       }

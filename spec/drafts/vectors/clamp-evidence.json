@@ -1,0 +1,166 @@
+{
+ "version": "mmf-v0.5-draft",
+ "status": "DRAFT, not normative, not wired into the main suite. See spec/drafts/mmf-v0.5-clamp-proposal.md",
+ "description": "Golden canonical-serialization vectors for clamped records (draft section 6). A clamped record inserts exactly three length-prefixed fields \u2014 'true', requested_amount, effective_cap \u2014 immediately before prev_hash. Records with clamped false serialize exactly as v0.3.24. Hashes were produced by the reference implementation, not written by hand.",
+ "vectors": [
+  {
+   "id": "KE01",
+   "desc": "single clamped decision \u2014 canonical payload gains exactly three fields (true, requested_amount, effective_cap) before prev_hash",
+   "records": [
+    {
+     "event": "DECISION",
+     "tx_id": "t1",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 50000,
+     "currency": "GBP",
+     "allowed": true,
+     "check": "CAP_EXCEEDED",
+     "status": "AUTHORIZED",
+     "timestamp": 1000,
+     "clamped": true,
+     "requested_amount": 60000,
+     "effective_cap": 50000
+    }
+   ],
+   "expect": [
+    {
+     "payload": "8:DECISION|2:t1|2:m1|1:a|9:tesco.com|5:50000|3:GBP|4:true|12:CAP_EXCEEDED|10:AUTHORIZED|0:|7:1000000|4:true|5:60000|5:50000|64:0000000000000000000000000000000000000000000000000000000000000000",
+     "hash": "c5b5d2c62070562b2d785285d6e4655b50b860362fb367e00266024240be0441"
+    }
+   ],
+   "head": "c5b5d2c62070562b2d785285d6e4655b50b860362fb367e00266024240be0441"
+  },
+  {
+   "id": "KE02",
+   "desc": "clamp chain: clamped DECISION, its REPLAY, CLAIM and SETTLE \u2014 clamp fields on the two decision records, lifecycle records carry the effective amount and serialize as v0.3.24",
+   "records": [
+    {
+     "event": "DECISION",
+     "tx_id": "t1",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 50000,
+     "currency": "GBP",
+     "allowed": true,
+     "check": "CAP_EXCEEDED",
+     "status": "AUTHORIZED",
+     "timestamp": 2000,
+     "clamped": true,
+     "requested_amount": 60000,
+     "effective_cap": 50000
+    },
+    {
+     "event": "REPLAY",
+     "tx_id": "t1",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 50000,
+     "currency": "GBP",
+     "allowed": true,
+     "check": "CAP_EXCEEDED",
+     "status": "AUTHORIZED",
+     "timestamp": 2001,
+     "clamped": true,
+     "requested_amount": 60000,
+     "effective_cap": 50000
+    },
+    {
+     "event": "CLAIM",
+     "tx_id": "t1",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 50000,
+     "currency": "GBP",
+     "allowed": true,
+     "check": "CAP_EXCEEDED",
+     "status": "CLAIMED",
+     "timestamp": 2002,
+     "clamped": false
+    },
+    {
+     "event": "SETTLE",
+     "tx_id": "t1",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 50000,
+     "currency": "GBP",
+     "allowed": true,
+     "check": "CAP_EXCEEDED",
+     "status": "SETTLED",
+     "timestamp": 2003,
+     "clamped": false
+    }
+   ],
+   "expect": [
+    {
+     "payload": "8:DECISION|2:t1|2:m1|1:a|9:tesco.com|5:50000|3:GBP|4:true|12:CAP_EXCEEDED|10:AUTHORIZED|0:|7:2000000|4:true|5:60000|5:50000|64:0000000000000000000000000000000000000000000000000000000000000000",
+     "hash": "150c2cb3c607250f5b8f73e53cb6402d1da0fad65b1e04452563569bb9732b96"
+    },
+    {
+     "payload": "6:REPLAY|2:t1|2:m1|1:a|9:tesco.com|5:50000|3:GBP|4:true|12:CAP_EXCEEDED|10:AUTHORIZED|0:|7:2001000|4:true|5:60000|5:50000|64:150c2cb3c607250f5b8f73e53cb6402d1da0fad65b1e04452563569bb9732b96",
+     "hash": "59774840f9e3f9e670399381b6541cadd6a70d33f965c3653bef6c9a730a4bc6"
+    },
+    {
+     "payload": "5:CLAIM|2:t1|2:m1|1:a|9:tesco.com|5:50000|3:GBP|4:true|12:CAP_EXCEEDED|7:CLAIMED|0:|7:2002000|64:59774840f9e3f9e670399381b6541cadd6a70d33f965c3653bef6c9a730a4bc6",
+     "hash": "6e8197e1097428e34219dd362ac09f9031124b6855b14d125a268f70109f9f49"
+    },
+    {
+     "payload": "6:SETTLE|2:t1|2:m1|1:a|9:tesco.com|5:50000|3:GBP|4:true|12:CAP_EXCEEDED|7:SETTLED|0:|7:2003000|64:6e8197e1097428e34219dd362ac09f9031124b6855b14d125a268f70109f9f49",
+     "hash": "444161ed164adaccfd31101bf664241a295542432eec48b21ef0177783b28b1b"
+    }
+   ],
+   "head": "444161ed164adaccfd31101bf664241a295542432eec48b21ef0177783b28b1b"
+  },
+  {
+   "id": "KE03",
+   "desc": "clamp followed by a later denial: BUDGET denies and the record carries the requested amount with clamped false \u2014 identical serialization to a v0.3.24 denial",
+   "records": [
+    {
+     "event": "DECISION",
+     "tx_id": "t1",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 60,
+     "currency": "GBP",
+     "allowed": true,
+     "check": "WITHIN",
+     "status": "AUTHORIZED",
+     "timestamp": 3000,
+     "clamped": false
+    },
+    {
+     "event": "DECISION",
+     "tx_id": "t2",
+     "mandate_id": "m1",
+     "agent": "a",
+     "payee": "tesco.com",
+     "amount": 90,
+     "currency": "GBP",
+     "allowed": false,
+     "check": "BUDGET",
+     "status": "DENIED",
+     "timestamp": 3001,
+     "clamped": false
+    }
+   ],
+   "expect": [
+    {
+     "payload": "8:DECISION|2:t1|2:m1|1:a|9:tesco.com|2:60|3:GBP|4:true|6:WITHIN|10:AUTHORIZED|0:|7:3000000|64:0000000000000000000000000000000000000000000000000000000000000000",
+     "hash": "4e49e8e83c66520206c37a53de3e8f37350085c047afd75dadcf6da24df2523f"
+    },
+    {
+     "payload": "8:DECISION|2:t2|2:m1|1:a|9:tesco.com|2:90|3:GBP|5:false|6:BUDGET|6:DENIED|0:|7:3001000|64:4e49e8e83c66520206c37a53de3e8f37350085c047afd75dadcf6da24df2523f",
+     "hash": "6aae0a6d6a7c22790884d02d3fb6416376b353947dff38d4d92fb145b5c78609"
+    }
+   ],
+   "head": "6aae0a6d6a7c22790884d02d3fb6416376b353947dff38d4d92fb145b5c78609"
+  }
+ ]
+}
