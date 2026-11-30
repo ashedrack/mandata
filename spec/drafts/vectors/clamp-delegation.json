@@ -264,6 +264,94 @@
           }
         }
       ]
+    },
+    {
+      "id": "KD06",
+      "desc": "two children, clamped spends fill the parent budget, but not the budget of either child",
+      "parent": {
+        "currency": "GBP",
+        "allowed_payees": [
+          "tesco.com"
+        ],
+        "expires_in_days": 30,
+        "velocity_limit": 0,
+        "max_amount": 500,
+        "total_budget": 200,
+        "budget_window_days": 30
+      },
+      "steps": [
+        {
+          "delegate": "c1",
+          "bounds": {
+            "currency": "GBP",
+            "allowed_payees": [
+              "tesco.com"
+            ],
+            "expires_in_days": 30,
+            "velocity_limit": 0,
+            "max_amount": 100,
+            "total_budget": 200,
+            "budget_window_days": 30,
+            "clamp": true
+          },
+          "expect": "valid"
+        },
+        {
+          "delegate": "c2",
+          "bounds": {
+            "currency": "GBP",
+            "allowed_payees": [
+              "tesco.com"
+            ],
+            "expires_in_days": 30,
+            "velocity_limit": 0,
+            "max_amount": 100,
+            "total_budget": 200,
+            "budget_window_days": 30,
+            "clamp": true
+          },
+          "expect": "valid"
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 150,
+            "at": 2000,
+            "currency": "GBP",
+            "as": "c1"
+          },
+          "expect": {
+            "allowed": true,
+            "effective_amount": 100
+          }
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 150,
+            "at": 2001,
+            "currency": "GBP",
+            "as": "c2"
+          },
+          "expect": {
+            "allowed": true,
+            "effective_amount": 100
+          }
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 10,
+            "at": 2002,
+            "currency": "GBP",
+            "as": "c1"
+          },
+          "expect": {
+            "allowed": false,
+            "check": "BUDGET"
+          }
+        }
+      ]
     }
   ]
 }

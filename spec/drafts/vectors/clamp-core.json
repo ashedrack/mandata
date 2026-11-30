@@ -782,6 +782,214 @@
         "CLAIM",
         "SETTLE"
       ]
+    },
+    {
+      "id": "K17",
+      "desc": "replay of a clamped spend does not reserve again",
+      "mandate": {
+        "mandate_id": "m1",
+        "bounds": {
+          "currency": "GBP",
+          "allowed_payees": [
+            "tesco.com"
+          ],
+          "expires_in_days": 30,
+          "velocity_limit": 0,
+          "max_amount": 60,
+          "total_budget": 100,
+          "clamp": true
+        }
+      },
+      "steps": [
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 90,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t1"
+          },
+          "expect": {
+            "allowed": true,
+            "effective_amount": 60
+          }
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 90,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t1"
+          },
+          "expect": {
+            "replayed": true,
+            "record": {
+              "amount": 60,
+              "allowed": true,
+              "check": "CAP_EXCEEDED"
+            }
+          }
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 40,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t2"
+          },
+          "expect": {
+            "allowed": true,
+            "check": "WITHIN"
+          }
+        }
+      ]
+    },
+    {
+      "id": "K18",
+      "desc": "a settled clamped spend still counts at the effective amount",
+      "mandate": {
+        "mandate_id": "m1",
+        "bounds": {
+          "currency": "GBP",
+          "allowed_payees": [
+            "tesco.com"
+          ],
+          "expires_in_days": 30,
+          "velocity_limit": 0,
+          "max_amount": 60,
+          "total_budget": 100,
+          "clamp": true
+        }
+      },
+      "steps": [
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 90,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t1"
+          },
+          "expect": {
+            "allowed": true,
+            "effective_amount": 60
+          }
+        },
+        {
+          "claim": {
+            "tx_id": "t1",
+            "payee": "tesco.com",
+            "amount": 60,
+            "currency": "GBP"
+          },
+          "at": 1001,
+          "expect": {
+            "status": "CLAIMED"
+          }
+        },
+        {
+          "settle": "t1",
+          "at": 1002,
+          "expect": {
+            "status": "SETTLED"
+          }
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 40,
+            "at": 1003,
+            "currency": "GBP",
+            "tx_id": "t2"
+          },
+          "expect": {
+            "allowed": true,
+            "check": "WITHIN"
+          }
+        }
+      ]
+    },
+    {
+      "id": "K19",
+      "desc": "within the cap but above the remaining budget: BUDGET, no reduction",
+      "mandate": {
+        "mandate_id": "m1",
+        "bounds": {
+          "currency": "GBP",
+          "allowed_payees": [
+            "tesco.com"
+          ],
+          "expires_in_days": 30,
+          "velocity_limit": 0,
+          "max_amount": 60,
+          "total_budget": 100,
+          "clamp": true
+        }
+      },
+      "steps": [
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 60,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t1"
+          },
+          "expect": {
+            "check": "WITHIN"
+          }
+        },
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 50,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t2"
+          },
+          "expect": {
+            "allowed": false,
+            "check": "BUDGET",
+            "clamped": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "K20",
+      "desc": "one above the cap clamps",
+      "mandate": {
+        "mandate_id": "m1",
+        "bounds": {
+          "currency": "GBP",
+          "allowed_payees": [
+            "tesco.com"
+          ],
+          "expires_in_days": 30,
+          "velocity_limit": 0,
+          "max_amount": 60,
+          "total_budget": 100,
+          "clamp": true
+        }
+      },
+      "steps": [
+        {
+          "tx": {
+            "payee": "tesco.com",
+            "amount": 61,
+            "at": 1000,
+            "currency": "GBP",
+            "tx_id": "t1"
+          },
+          "expect": {
+            "allowed": true,
+            "clamped": true,
+            "effective_amount": 60
+          }
+        }
+      ]
     }
   ]
 }
