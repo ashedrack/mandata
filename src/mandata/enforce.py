@@ -281,9 +281,6 @@ def claim(
     ledger = store or mandate._state
     with _serialized(chain, store):
         tx = ledger.get_tx(tx_id)
-        # a transaction of another mandate is UNKNOWN_TX: its stored fields
-        # must never be copied into this mandate's evidence (MMF §5.6)
-        own = tx if tx is not None and tx.mandate_id == mandate.mandate_id else None
         err = cause = None
         if tx is None or tx.mandate_id != mandate.mandate_id:
             err = f"unknown transaction {tx_id} for mandate {mandate.mandate_id}"
@@ -340,7 +337,7 @@ def claim(
                 tx_id=tx_id,
                 event="REJECTED",
                 currency=currency or "",
-                status=own.status if own is not None else "",
+                status="",
             )
         else:
             tx = dataclasses.replace(tx, status=CLAIMED)
@@ -488,7 +485,7 @@ def _transition(
                 tx_id=tx_id,
                 event="REJECTED",
                 currency=own.currency if own is not None else "",
-                status=own.status if own is not None else "",
+                status="",
             )
         else:
             if target == VOIDED:

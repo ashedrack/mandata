@@ -144,8 +144,8 @@
           "amount": 4999,
           "currency": "GBP",
           "allowed": false,
-          "check": "CLAIM",
-          "status": "CLAIMED",
+          "check": "CLAIM:STATUS",
+          "status": "",
           "timestamp": 1002
         },
         {
@@ -172,15 +172,15 @@
           "hash": "f34cad660ad8ae726d8b14886659e4c1e69c6a50885d2a722bbb12c385ef4dae"
         },
         {
-          "payload": "8:REJECTED|2:t1|2:m1|1:a|12:evil.example|4:4999|3:GBP|5:false|5:CLAIM|7:CLAIMED|0:|7:1002000|64:f34cad660ad8ae726d8b14886659e4c1e69c6a50885d2a722bbb12c385ef4dae",
-          "hash": "0be5498d4c33113b3ef12473390a9ff2e38bf2854a669e3cefac774857a8998a"
+          "payload": "8:REJECTED|2:t1|2:m1|1:a|12:evil.example|4:4999|3:GBP|5:false|12:CLAIM:STATUS|0:|0:|7:1002000|64:f34cad660ad8ae726d8b14886659e4c1e69c6a50885d2a722bbb12c385ef4dae",
+          "hash": "2ac2180c120a19e57daa14cdc870b8bfbb778e3c395a21d5e56e0dee08ae42af"
         },
         {
-          "payload": "6:SETTLE|2:t1|2:m1|1:a|9:tesco.com|4:4999|3:GBP|4:true|6:WITHIN|7:SETTLED|0:|7:1003000|64:0be5498d4c33113b3ef12473390a9ff2e38bf2854a669e3cefac774857a8998a",
-          "hash": "f8885da97aeb23154632c49758a42ef2b926dca689259899dfbc1c17c33044fb"
+          "payload": "6:SETTLE|2:t1|2:m1|1:a|9:tesco.com|4:4999|3:GBP|4:true|6:WITHIN|7:SETTLED|0:|7:1003000|64:2ac2180c120a19e57daa14cdc870b8bfbb778e3c395a21d5e56e0dee08ae42af",
+          "hash": "7bb03ffca86cc1422e370bf07e6f71f714a7a1e959d3d0d724305376c4bd4257"
         }
       ],
-      "head": "f8885da97aeb23154632c49758a42ef2b926dca689259899dfbc1c17c33044fb"
+      "head": "7bb03ffca86cc1422e370bf07e6f71f714a7a1e959d3d0d724305376c4bd4257"
     }
   ]
 }

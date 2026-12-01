@@ -43,6 +43,12 @@ Add one optional field to the bounds of a mandate:
 - When `clamp` is `false` or absent it MUST be omitted from the canonical
   bounds serialization, so every existing `bounds_hash` and golden credential
   vector stays byte identical.
+- When `clamp` is `true` the canonical bounds serialization appends exactly
+  one length-prefixed field — the literal string `true` — after
+  `budget_window_days` (`4:true`). Golden vector KC01 in
+  `clamp-credential.json` pins the encoding: without it, two implementations
+  passing every other vector could still disagree on `bounds_hash` and
+  reject each other's credentials for a clamped mandate.
 - **Leaf governs.** Only the `clamp` value of the mandate passed to `enforce`
   (the leaf) is read. Ancestors' `clamp` values are ignored. A parent cannot
   switch a child into or out of clamping.
@@ -282,6 +288,14 @@ Done since the freeze:
   `enforce`, clamp fields on `Decision`/`EvidenceRecord`/`TxRecord`, and the
   canonical-payload extension — all 26 decision vectors and 3 hash vectors
   pass in `tests/test_clamp.py`. TS port updated in `ts/src/index.ts`.
+- `bounds_hash` encoding for `clamp: true` pinned: the literal field `true`
+  is appended after `budget_window_days`; golden vector KC01 in
+  `clamp-credential.json` (found by independent review — without it, two
+  implementations could agree everywhere except the hash they sign).
+- Pre-existing E03/§5.6 discrepancy fixed: the REJECTED record now carries
+  `CLAIM:STATUS` and empty status, matching the normative `<OP>:<CAUSE>` and
+  `0:` rules; the reference gate's REJECTED `status` was also emitting the
+  transaction's current status rather than the empty string — corrected.
 
 Still open:
 
