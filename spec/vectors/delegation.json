@@ -822,6 +822,64 @@
           }
         }
       ]
+    },
+    {
+      "id": "D19",
+      "desc": "parent velocity exhaustion denies child spend: velocity is checked on every chain member, not only the leaf — a leaf-only evaluator wrongly allows. D16 covers the recording direction; this covers the checking direction",
+      "parent": {
+        "max_amount": 500,
+        "currency": "GBP",
+        "allowed_payees": [
+          "tesco.com"
+        ],
+        "expires_in_days": 30,
+        "velocity_limit": 1,
+        "total_budget": 1000,
+        "budget_window_days": 30
+      },
+      "steps": [
+        {
+          "delegate": "c",
+          "bounds": {
+            "max_amount": 500,
+            "currency": "GBP",
+            "allowed_payees": [
+              "tesco.com"
+            ],
+            "expires_in_days": 30,
+            "velocity_limit": 1,
+            "total_budget": 1000,
+            "budget_window_days": 30
+          },
+          "expect": "valid"
+        },
+        {
+          "tx": {
+            "as": "parent",
+            "payee": "tesco.com",
+            "amount": 10,
+            "at": 2000,
+            "currency": "GBP"
+          },
+          "expect": {
+            "allowed": true,
+            "check": "WITHIN"
+          }
+        },
+        {
+          "tx": {
+            "as": "c",
+            "payee": "tesco.com",
+            "amount": 10,
+            "at": 2001,
+            "currency": "GBP"
+          },
+          "expect": {
+            "allowed": false,
+            "check": "VELOCITY"
+          }
+        }
+      ]
     }
   ]
 }

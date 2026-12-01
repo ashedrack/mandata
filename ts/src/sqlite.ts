@@ -31,6 +31,17 @@ export class SQLiteStore implements StateStore {
       "CREATE TABLE IF NOT EXISTS txs (tx_id TEXT PRIMARY KEY, mandate_id TEXT, " +
         "payee TEXT, amount INTEGER, currency TEXT, allowed INTEGER, check_id TEXT, status TEXT)",
     );
+    const tcols = new Set(
+      (this.conn.prepare("PRAGMA table_info(txs)").all() as Array<{ name: string }>).map((r) => r.name),
+    );
+    for (const [col, ddl] of [
+      ["clamped", "INTEGER NOT NULL DEFAULT 0"],
+      ["requested_amount", "INTEGER"],
+      ["effective_amount", "INTEGER"],
+      ["effective_cap", "INTEGER"],
+    ] as const) {  // migrate a pre-0.5 store
+      if (!tcols.has(col)) this.conn.exec(`ALTER TABLE txs ADD COLUMN ${col} ${ddl}`);
+    }
     this.conn.exec(
       "CREATE TABLE IF NOT EXISTS evidence (" +
         "seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT, tx_id TEXT, " +
@@ -38,6 +49,16 @@ export class SQLiteStore implements StateStore {
         "currency TEXT, allowed INTEGER, check_id TEXT, status TEXT, " +
         "ts REAL, prev_hash TEXT, hash TEXT, detail TEXT, reference TEXT, signature TEXT)",
     );
+    const ecols = new Set(
+      (this.conn.prepare("PRAGMA table_info(evidence)").all() as Array<{ name: string }>).map((r) => r.name),
+    );
+    for (const [col, ddl] of [
+      ["clamped", "INTEGER NOT NULL DEFAULT 0"],
+      ["requested_amount", "INTEGER"],
+      ["effective_cap", "INTEGER"],
+    ] as const) {  // migrate a pre-0.5 store
+      if (!ecols.has(col)) this.conn.exec(`ALTER TABLE evidence ADD COLUMN ${col} ${ddl}`);
+    }
   }
 
   /**
@@ -100,7 +121,8 @@ export class SQLiteStore implements StateStore {
   getTx(txId: string): TxRecord | undefined {
     const r = this.conn
       .prepare(
-        "SELECT tx_id, mandate_id, payee, amount, currency, allowed, check_id, status " +
+        "SELECT tx_id, mandate_id, payee, amount, currency, allowed, check_id, " +
+          "status, clamped, requested_amount, effective_amount, effective_cap " +
           "FROM txs WHERE tx_id = ?",
       )
       .get(txId) as Record<string, unknown> | undefined;
@@ -114,15 +136,24 @@ export class SQLiteStore implements StateStore {
       Boolean(r.allowed),
       r.check_id as string,
       r.status as string,
+      Boolean(r.clamped),
+      (r.requested_amount as number | null) ?? null,
+      (r.effective_amount as number | null) ?? null,
+      (r.effective_cap as number | null) ?? null,
     );
   }
 
   putTx(tx: TxRecord): void {
     this.conn
-      .prepare("INSERT OR REPLACE INTO txs VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .prepare(
+        "INSERT OR REPLACE INTO txs (tx_id, mandate_id, payee, amount, currency, " +
+          "allowed, check_id, status, clamped, requested_amount, effective_amount, effective_cap) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
       .run(
         tx.txId, tx.mandateId, tx.payee, tx.amount, tx.currency,
         tx.allowed ? 1 : 0, tx.check, tx.status,
+        tx.clamped ? 1 : 0, tx.requestedAmount, tx.effectiveAmount, tx.effectiveCap,
       );
   }
 
@@ -138,14 +169,16 @@ export class SQLiteStore implements StateStore {
       .prepare(
         "INSERT INTO evidence (event, tx_id, mandate_id, agent, payee, " +
           "amount, currency, allowed, check_id, status, ts, prev_hash, " +
-          "hash, detail, reference, signature) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "hash, detail, reference, signature, clamped, requested_amount, " +
+          "effective_cap) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         record.event, record.txId, record.mandateId, record.agent, record.payee,
         record.amount, record.currency, record.allowed ? 1 : 0, record.check,
         record.status, record.timestamp, record.prevHash, record.hash,
         record.detail, record.reference, record.signature,
+        record.clamped ? 1 : 0, record.requestedAmount, record.effectiveCap,
       );
   }
 
@@ -154,7 +187,8 @@ export class SQLiteStore implements StateStore {
     const rows = this.conn
       .prepare(
         "SELECT event, tx_id, mandate_id, agent, payee, amount, currency, " +
-          "allowed, check_id, status, ts, prev_hash, detail, reference, signature " +
+          "allowed, check_id, status, ts, prev_hash, detail, reference, signature, " +
+          "clamped, requested_amount, effective_cap " +
           "FROM evidence ORDER BY seq",
       )
       .all() as unknown as Array<Record<string, unknown>>;
@@ -176,6 +210,9 @@ export class SQLiteStore implements StateStore {
           detail: (r.detail as string) || "",
           reference: (r.reference as string) || "",
           signature: (r.signature as string) || "",
+          clamped: Boolean(r.clamped),
+          requestedAmount: (r.requested_amount as number | null) ?? null,
+          effectiveCap: (r.effective_cap as number | null) ?? null,
         }),
     );
   }

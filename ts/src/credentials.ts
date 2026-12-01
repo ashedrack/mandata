@@ -32,6 +32,10 @@ export function boundsHash(mandate: Mandate): string {
     String(b.velocityLimit),
     b.totalBudget === null ? "" : String(b.totalBudget),
     String(b.budgetWindowDays),
+    // MMF v0.5 draft: clamp lives inside bounds so the principal signs it.
+    // Omitted when false/absent, so existing bounds_hash values and golden
+    // credential vectors stay byte-identical.
+    ...(b.clamp ? ["true"] : []),
   );
   return createHash("sha256").update(payload, "utf8").digest("hex");
 }

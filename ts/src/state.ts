@@ -23,6 +23,12 @@ export const VOIDED = "VOIDED";
 export const DENIED = "DENIED";
 
 export class TxRecord {
+  /**
+   * `amount` is the **requested** amount — request equality (MMF §5.3) is
+   * evaluated on it. When `clamped` is true the authorized instruction is
+   * `effectiveAmount`, resolved against `effectiveCap` at decision time
+   * (MMF v0.5 draft); `claim` binds to that amount, not the requested one.
+   */
   constructor(
     public txId: string,
     public mandateId: string,
@@ -32,7 +38,16 @@ export class TxRecord {
     public allowed: boolean,
     public check: string,
     public status: string,
+    public clamped = false,
+    public requestedAmount: number | null = null,
+    public effectiveAmount: number | null = null,
+    public effectiveCap: number | null = null,
   ) {}
+
+  /** The amount the rail instruction must carry (effective when clamped). */
+  get authorizedAmount(): number | null {
+    return this.clamped ? this.effectiveAmount : this.amount;
+  }
 
   sameRequest(mandateId: string, payee: string, amount: number | null, currency: string | null): boolean {
     return (

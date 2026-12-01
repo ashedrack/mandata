@@ -98,6 +98,10 @@ class Bounds:
     velocity_limit: int = 0  # max transactions per trailing 24h; 0 = unlimited
     total_budget: int | None = None  # cumulative spend cap over window, minor units
     budget_window_days: int = 30  # window for total_budget
+    # MMF v0.5 draft: when true, an over-cap request is authorized at the
+    # effective cap (check CAP_EXCEEDED, allowed=true) instead of denied.
+    # Only the leaf's value is read by the gate; ancestors' are ignored.
+    clamp: bool = False
 
     def __post_init__(self) -> None:
         errors = []
@@ -117,6 +121,8 @@ class Bounds:
             errors.append("total_budget must be null or an integer > 0 in minor units")
         if not isinstance(self.budget_window_days, int) or self.budget_window_days < 1:
             errors.append("budget_window_days must be an integer >= 1")
+        if not isinstance(self.clamp, bool):
+            errors.append("clamp must be a boolean")
         if errors:
             raise ValueError("invalid bounds: " + "; ".join(errors))
 
@@ -203,6 +209,13 @@ class Decision:
     was returned from the idempotency ledger rather than evaluated;
     ``status`` is the transaction's lifecycle state (AUTHORIZED, SETTLED,
     VOIDED or DENIED) at the time of the call.
+
+    MMF v0.5 draft (clamp): ``amount`` is the **effective** amount — the
+    amount authorized and reserved. When ``clamped`` is true the gate reduced
+    an over-cap request to ``effective_cap``; ``requested_amount``,
+    ``effective_amount`` and ``effective_cap`` are then all set, and
+    ``check`` names the bound that adjusted the amount (``CAP_EXCEEDED``) —
+    it is not a denial.
     """
 
     allowed: bool
@@ -215,6 +228,10 @@ class Decision:
     currency: str | None = None
     replayed: bool = False
     status: str = ""
+    clamped: bool = False
+    requested_amount: int | None = None
+    effective_amount: int | None = None
+    effective_cap: int | None = None
 
     def binds(self, payee: str, amount: int, currency: str | None = None) -> bool:
         """True iff a settlement instruction matches what the gate approved
@@ -254,6 +271,12 @@ class EvidenceRecord:
     currency: str = ""
     status: str = ""
     signature: str = ""
+    # MMF v0.5 draft: set on a clamped DECISION/REPLAY record. ``amount`` is
+    # then the effective amount; the two below recover the request and the
+    # cap applied. All three stay unset on every other record.
+    clamped: bool = False
+    requested_amount: int | None = None
+    effective_cap: int | None = None
 
     @property
     def reason(self) -> str:
@@ -291,8 +314,14 @@ class EvidenceRecord:
             self.status,
             self.reference or "",
             str(math.floor(self.timestamp * 1000 + 0.5)),
-            self.prev_hash,
         ]
+        # MMF v0.5 draft: a clamped record inserts exactly three fields —
+        # "true", requested_amount, effective_cap — immediately before
+        # prev_hash. Records with clamped false serialize exactly as v0.3.24,
+        # so every existing record hash stays byte-identical.
+        if self.clamped:
+            fields += ["true", str(self.requested_amount), str(self.effective_cap)]
+        fields.append(self.prev_hash)
         return lp_fields(*fields)
 
     @property
