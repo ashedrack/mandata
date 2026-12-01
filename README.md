@@ -1,8 +1,11 @@
 # Mandata
 
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/ashedrack/mandata/badge)](https://securityscorecards.dev/viewer/?uri=github.com/ashedrack/mandata)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24247673.svg)](https://doi.org/10.5281/zenodo.24247673)
 
 **The mandate toolkit for agent-initiated payments.**
+
+*Built and maintained by [Shedrack Chiedozie Aji](https://orcid.org/0009-0007-0823-2112) at [Doztra Ltd](https://doztra.ai). Mandata specifies and implements the Mandate Format (MMF), an open format for bounded spending authority in agentic payment systems.*
 
 When AI agents hold spending authority, someone must answer: *what exactly are they allowed to do — and can you prove it afterward?* Mandata is a reference implementation of the bounded-autonomy mandate chain:
 
@@ -103,13 +106,19 @@ See [`docs/architecture.md`](docs/architecture.md) for the full model, [`docs/ma
 - [x] **v0.4.10** — [MMF-v0.3.10](spec/mmf-v0.3.10.md): resolution-failure-as-result ordering; fixed REJECTED cause precedence; exact-bytes evidence (NFC removed); negative credential vectors C02–C06 — 74 vectors
 - [x] **v0.4.9** — [MMF-v0.3.9](spec/mmf-v0.3.9.md): ledger-lookup-first ordering made structural (chain re-resolved under serialization); normative `<OP>:<CAUSE>` on REJECTED evidence; cancellation-reference binding rules; credential golden vector C01 — 69 vectors
 - [x] **v0.4.8** — [MMF-v0.3.8](spec/mmf-v0.3.8.md): unified length-prefixed canonicalization for credentials + bounds_hash (delimiter-smuggling closed); `mandate_id` immutable-for-life + durable mandate preservation; timestamp edge cases; typed-equality integral rule
-- [ ] TypeScript implementation — `ts/` is a 59-line pre-v0.3 scaffold, **not** an MMF implementation (never run against the vectors)
+- [x] TypeScript implementation — full MMF-v0.3 port under `ts/` (PR #34), all 92 vectors byte-identical to the Python gate; published to npm as `@ashedrack/mandata`
 
 ## Research
 
-This project is the open-source implementation arm of the survey:
+Cite the software itself via Zenodo (archived releases, DOI resolves to latest):
 
-> *Agentic AI in Payments and Financial Transactions: A Survey of Architectures, Safeguards and Open Problems* — S.C. Aji, 2026. [doi:10.13140/RG.2.2.13674.89288](https://doi.org/10.13140/RG.2.2.13674.89288)
+> Aji, S. C. (2026). *Mandata: The mandate toolkit for agent-initiated payments* [Software]. Zenodo. [doi:10.5281/zenodo.24247673](https://doi.org/10.5281/zenodo.24247673)
+
+This project is the open-source implementation arm of two papers by the author:
+
+> *Mandata and the Mandate Format (MMF): Bounded Spending Authority for Agent-Initiated Payments* — S.C. Aji, 2026. [doi:10.13140/RG.2.2.29395.34083](https://doi.org/10.13140/RG.2.2.29395.34083)
+
+> *Agentic AI in Payments and Financial Transactions: A Survey of Architectures, Safeguards and Open Problems* — S.C. Aji & V. Palade, 2026. [doi:10.20944/preprints202611.2539.v1](https://doi.org/10.20944/preprints202611.2539.v1)
 
 ## Contributing
 
