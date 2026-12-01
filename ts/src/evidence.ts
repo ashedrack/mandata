@@ -27,6 +27,10 @@ export interface EvidenceFields {
   currency?: string;
   status?: string;
   reference?: string;
+  // MMF v0.5 draft: set on a clamped DECISION/REPLAY record only.
+  clamped?: boolean;
+  requestedAmount?: number | null;
+  effectiveCap?: number | null;
 }
 
 /**
@@ -83,6 +87,9 @@ export class EvidenceLog {
       event,
       currency: fields.currency ?? "",
       status: fields.status ?? "",
+      clamped: fields.clamped,
+      requestedAmount: fields.requestedAmount,
+      effectiveCap: fields.effectiveCap,
     });
     if (this.signingKey) {
       record.signature = signHex(this.signingKey, record.hash);

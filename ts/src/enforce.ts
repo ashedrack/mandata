@@ -99,6 +99,11 @@ export function enforce(
 
   let check: string, allowed: boolean, status: string, detail: string, event: string;
   let replayed = false;
+  // Record fields: a denial and every non-clamped outcome carry the
+  // requested amount; a clamped decision carries the effective amount plus
+  // the request and the cap applied (MMF v0.5 draft §6).
+  let recAmount = storedAmount, recClamped = false;
+  let recRequested: number | null = null, recCap: number | null = null;
 
   if (prior !== undefined && prior.sameRequest(mandate.mandateId, payee, storedAmount, currency)) {
     check = prior.check;
@@ -107,6 +112,14 @@ export function enforce(
     replayed = true;
     detail = `idempotent replay of ${txId} (${prior.status})`;
     event = "REPLAY";
+    // A replay returns the stored decision — including the cap that applied
+    // at decision time, not a re-resolved one (MMF v0.5 §7).
+    if (prior.clamped) {
+      recAmount = prior.effectiveAmount;
+      recClamped = true;
+      recRequested = prior.requestedAmount;
+      recCap = prior.effectiveCap;
+    }
   } else if (prior !== undefined) {
     check = "TX_CONFLICT";
     allowed = false;
@@ -123,20 +136,31 @@ export function enforce(
       new TxRecord(txId, mandate.mandateId, payee, storedAmount, currency, allowed, check, status),
     );
   } else {
-    [check, detail] = evaluate(
+    let effAmount: number, effCap: number | null;
+    [allowed, check, detail, effAmount, effCap] = evaluate(
       mandate, chain, payee, amount, currency, at,
       opts.store, opts.registry, opts.credential, opts.principalKey,
     );
-    allowed = check === "WITHIN";
     event = "DECISION";
     status = allowed ? AUTHORIZED : DENIED;
     if (allowed) {
       for (const node of chain) {
-        (opts.store ?? node.state).record(node.mandateId, at, amount, txId);
+        // The effective amount is reserved on every chain node — a clamped
+        // spend never reserves the unbounded request (MMF v0.5 draft §8).
+        (opts.store ?? node.state).record(node.mandateId, at, effAmount, txId);
       }
     }
+    if (allowed && effCap !== null) {
+      recAmount = effAmount;
+      recClamped = true;
+      recRequested = storedAmount;
+      recCap = effCap;
+    }
     ledger.putTx(
-      new TxRecord(txId, mandate.mandateId, payee, storedAmount, currency, allowed, check, status),
+      new TxRecord(
+        txId, mandate.mandateId, payee, storedAmount, currency, allowed, check, status,
+        recClamped, recRequested, recClamped ? recAmount : null, recCap,
+      ),
     );
   }
 
@@ -144,7 +168,7 @@ export function enforce(
     mandateId: mandate.mandateId,
     agent: mandate.agent,
     payee,
-    amount: storedAmount,
+    amount: recAmount,
     allowed,
     check,
     timestamp: at,
@@ -153,6 +177,9 @@ export function enforce(
     event,
     currency: currency ?? "",
     status,
+    clamped: recClamped,
+    requestedAmount: recRequested,
+    effectiveCap: recCap,
   });
 
   const decision = new Decision({
@@ -162,16 +189,26 @@ export function enforce(
     check,
     txId,
     payee,
-    amount: storedAmount,
+    amount: recAmount,
     currency,
     replayed,
     status,
+    clamped: recClamped,
+    requestedAmount: recRequested,
+    effectiveAmount: recClamped ? recAmount : null,
+    effectiveCap: recCap,
   });
   for (const hook of opts.hooks ?? []) hook(decision);
   return decision;
 }
 
-/** Return `[checkId, advisory detail]`. First failure wins (MMF §5). */
+/** Return `[allowed, checkId, advisory detail, effectiveAmount, effectiveCap]`.
+ *
+ * First failure wins (MMF §5). `effectiveAmount`/`effectiveCap` are set only
+ * when the leaf's `clamp` bound authorized an over-cap request at the cap;
+ * every later check then evaluates the effective amount, and a denial that
+ * follows records the requested amount, unclamped (MMF v0.5 draft §4, §6).
+ */
 function evaluate(
   mandate: Mandate,
   chain: Mandate[],
@@ -183,20 +220,20 @@ function evaluate(
   registry: RevocationRegistry | undefined,
   credential: Credential | Record<string, Credential> | undefined,
   key: string | undefined,
-): [string, string] {
+): [boolean, string, string, number, number | null] {
   if (credential !== undefined || key !== undefined) {
     if (credential === undefined || key === undefined) {
-      return ["CREDENTIAL", "credential and principal_key must both be supplied"];
+      return [false, "CREDENTIAL", "credential and principal_key must both be supplied", amount, null];
     }
     const creds: Record<string, Credential> =
       credential instanceof Credential ? { [mandate.mandateId]: credential } : credential;
     for (const node of chain) {
       const nodeCredential = creds[node.mandateId];
       if (nodeCredential === undefined) {
-        return ["CREDENTIAL", `no credential supplied for ${label(node, mandate)}`];
+        return [false, "CREDENTIAL", `no credential supplied for ${label(node, mandate)}`, amount, null];
       }
       const [ok, why] = verifyCredential(nodeCredential, node, key, at);
-      if (!ok) return ["CREDENTIAL", `${label(node, mandate)}: ${why}`];
+      if (!ok) return [false, "CREDENTIAL", `${label(node, mandate)}: ${why}`, amount, null];
     }
   }
 
@@ -207,51 +244,62 @@ function evaluate(
         revoked = registry.isRevoked(node.mandateId);
       } catch (exc) {
         // fail closed: any registry fault denies
-        return ["REVOKED_REGISTRY", `revocation registry unavailable (${(exc as Error).name})`];
+        return [false, "REVOKED_REGISTRY", `revocation registry unavailable (${(exc as Error).name})`, amount, null];
       }
-      if (revoked) return ["REVOKED_REGISTRY", `${label(node, mandate)} revoked (registry)`];
+      if (revoked) return [false, "REVOKED_REGISTRY", `${label(node, mandate)} revoked (registry)`, amount, null];
     }
   }
 
   for (const node of chain) {
-    if (node.revoked) return ["REVOKED", `${label(node, mandate)} revoked`];
+    if (node.revoked) return [false, "REVOKED", `${label(node, mandate)} revoked`, amount, null];
   }
 
   for (const node of chain) {
-    if (node.isExpired(at)) return ["EXPIRED", `${label(node, mandate)} expired`];
+    if (node.isExpired(at)) return [false, "EXPIRED", `${label(node, mandate)} expired`, amount, null];
   }
 
   if (!isMinorAmount(amount)) {
-    return ["NON_POSITIVE", `amount ${amount} is not a positive integer in minor units`];
+    return [false, "NON_POSITIVE", `amount ${amount} is not a positive integer in minor units`, amount, null];
   }
 
-  for (const node of chain) {
-    if (amount > node.bounds.maxAmount) {
-      return ["CAP_EXCEEDED", `amount ${amount} exceeds cap ${node.bounds.maxAmount}`];
+  // MMF v0.5 draft §3: the cap that applies at decision time is the minimum
+  // over the resolved chain. Only the leaf's clamp can turn the breach into
+  // an authorization — ancestors' clamp values are ignored (leaf governs).
+  const cap = Math.min(...chain.map((node) => node.bounds.maxAmount));
+  let effAmount = amount;
+  let effCap: number | null = null;
+  if (amount > cap) {
+    if (!mandate.bounds.clamp) {
+      return [false, "CAP_EXCEEDED", `amount ${amount} exceeds cap ${cap}`, amount, null];
     }
+    effAmount = cap;
+    effCap = cap;
   }
 
   for (const node of chain) {
     if (currency !== node.bounds.currency) {
       return [
+        false,
         "CURRENCY",
         currency
           ? `currency '${currency}' outside mandate (${node.bounds.currency})`
           : "transaction currency is required",
+        amount,
+        null,
       ];
     }
   }
 
   for (const node of chain) {
     if (node.bounds.allowedPayees.length && !node.bounds.allowedPayees.includes(payee)) {
-      return ["PAYEE", `payee '${payee}' not in allowed set`];
+      return [false, "PAYEE", `payee '${payee}' not in allowed set`, amount, null];
     }
   }
 
   for (const node of chain) {
     const limit = node.bounds.velocityLimit;
     if (limit && spend(node, store, at, 1)[0] >= limit) {
-      return ["VELOCITY", `${label(node, mandate)} velocity limit ${limit} reached`];
+      return [false, "VELOCITY", `${label(node, mandate)} velocity limit ${limit} reached`, amount, null];
     }
   }
 
@@ -261,13 +309,16 @@ function evaluate(
       const [, spent] = spend(node, store, at, node.bounds.budgetWindowDays);
       // Checked arithmetic (MMF §3.1): an accumulated total beyond 2^53-1 is
       // outside the exact-representation bound — fail safe.
-      if (spent + amount > MAX_AMOUNT || spent + amount > budget) {
-        return ["BUDGET", `${label(node, mandate)} budget ${budget} would be exceeded`];
+      if (spent + effAmount > MAX_AMOUNT || spent + effAmount > budget) {
+        return [false, "BUDGET", `${label(node, mandate)} budget ${budget} would be exceeded`, amount, null];
       }
     }
   }
 
-  return ["WITHIN", "within mandate"];
+  if (effCap !== null) {
+    return [true, "CAP_EXCEEDED", `amount ${amount} exceeds cap ${effCap} — clamped to ${effAmount}`, effAmount, effCap];
+  }
+  return [true, "WITHIN", "within mandate", effAmount, null];
 }
 
 function spend(node: Mandate, store: StateStore | undefined, at: number, windowDays: number | null): [number, number] {
@@ -321,9 +372,6 @@ export function claim(
   const ledger = opts.store ?? mandate.state;
 
   const tx = ledger.getTx(txId);
-  // a transaction of another mandate is UNKNOWN_TX: its stored fields must
-  // never be copied into this mandate's evidence (MMF §5.6)
-  const own = tx !== undefined && tx.mandateId === mandate.mandateId ? tx : undefined;
   let err: string | null = null;
   let cause: string | null = null;
 
@@ -333,10 +381,12 @@ export function claim(
   } else if (tx.status !== AUTHORIZED) {
     err = `cannot claim ${txId}: status is ${tx.status}, not AUTHORIZED`;
     cause = "STATUS";
-  } else if (tx.payee !== payee || tx.amount !== amount || tx.currency !== cur) {
+  } else if (tx.payee !== payee || tx.authorizedAmount !== amount || tx.currency !== cur) {
+    // Claim binds the EFFECTIVE amount (MMF v0.5 draft §8): on a clamped
+    // authorization the requested amount cannot bind.
     err =
       `instruction ('${payee}', ${amount}, '${cur}') does not bind to ` +
-      `authorized transaction ${txId} ('${tx.payee}', ${tx.amount}, '${tx.currency}')`;
+      `authorized transaction ${txId} ('${tx.payee}', ${tx.authorizedAmount}, '${tx.currency}')`;
     cause = "BINDING";
   } else {
     for (const node of chain) {
@@ -388,17 +438,20 @@ export function claim(
       txId,
       event: "REJECTED",
       currency: cur ?? "",
-      status: own?.status ?? "",
+      status: "",
     });
   } else {
     const t = tx!;
-    out = new TxRecord(t.txId, t.mandateId, t.payee, t.amount, t.currency, t.allowed, t.check, CLAIMED);
+    out = new TxRecord(
+      t.txId, t.mandateId, t.payee, t.amount, t.currency, t.allowed, t.check, CLAIMED,
+      t.clamped, t.requestedAmount, t.effectiveAmount, t.effectiveCap,
+    );
     ledger.putTx(out);
     log.append({
       mandateId: mandate.mandateId,
       agent: mandate.agent,
       payee: t.payee,
-      amount: t.amount,
+      amount: t.authorizedAmount,
       allowed: true,
       check: t.check,
       timestamp: at,
@@ -525,14 +578,17 @@ function transition(
       txId,
       event: "REJECTED",
       currency: own?.currency ?? "",
-      status: own?.status ?? "",
+      status: "",
     });
   } else {
     if (target === VOIDED) {
       for (const node of chain) (opts.store ?? node.state).release(node.mandateId, txId);
     }
     const t = tx!;
-    out = new TxRecord(t.txId, t.mandateId, t.payee, t.amount, t.currency, t.allowed, t.check, target);
+    out = new TxRecord(
+      t.txId, t.mandateId, t.payee, t.amount, t.currency, t.allowed, t.check, target,
+      t.clamped, t.requestedAmount, t.effectiveAmount, t.effectiveCap,
+    );
     ledger.putTx(out);
     if (target === SETTLED) {
       // Resolved reservations age out of the budget window like any
@@ -543,7 +599,7 @@ function transition(
       mandateId: mandate.mandateId,
       agent: mandate.agent,
       payee: t.payee,
-      amount: t.amount,
+      amount: t.authorizedAmount,
       allowed: true,
       check: t.check,
       timestamp: at,

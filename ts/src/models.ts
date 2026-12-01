@@ -56,6 +56,10 @@ export class Bounds {
   readonly velocityLimit: number;
   readonly totalBudget: number | null;
   readonly budgetWindowDays: number;
+  // MMF v0.5 draft: when true, an over-cap request is authorized at the
+  // effective cap (check CAP_EXCEEDED, allowed=true) instead of denied.
+  // Only the leaf's value is read by the gate; ancestors' are ignored.
+  readonly clamp: boolean;
 
   constructor(init: {
     maxAmount: number;
@@ -65,6 +69,7 @@ export class Bounds {
     velocityLimit?: number;
     totalBudget?: number | null;
     budgetWindowDays?: number;
+    clamp?: boolean;
   }) {
     this.maxAmount = init.maxAmount;
     this.currency = init.currency ?? "GBP";
@@ -73,6 +78,7 @@ export class Bounds {
     this.velocityLimit = init.velocityLimit ?? 0;
     this.totalBudget = init.totalBudget ?? null;
     this.budgetWindowDays = init.budgetWindowDays ?? 30;
+    this.clamp = init.clamp ?? false;
 
     const errors: string[] = [];
     if (!isMinorAmount(this.maxAmount))
@@ -89,6 +95,7 @@ export class Bounds {
       errors.push("total_budget must be null or an integer > 0 in minor units");
     if (!Number.isInteger(this.budgetWindowDays) || this.budgetWindowDays < 1)
       errors.push("budget_window_days must be an integer >= 1");
+    if (typeof this.clamp !== "boolean") errors.push("clamp must be a boolean");
     if (errors.length) throw new ValueError("invalid bounds: " + errors.join("; "));
   }
 }
@@ -182,6 +189,12 @@ export class Mandate {
  * (MMF §5.5). `replayed` is true when the decision was returned from the
  * idempotency ledger rather than evaluated; `status` is the transaction's
  * lifecycle state at the time of the call.
+ *
+ * MMF v0.5 draft (clamp): `amount` is the **effective** amount — the amount
+ * authorized and reserved. When `clamped` is true the gate reduced an
+ * over-cap request to `effectiveCap`; `requestedAmount`, `effectiveAmount`
+ * and `effectiveCap` are then all set, and `check` names the bound that
+ * adjusted the amount (`CAP_EXCEEDED`) — it is not a denial.
  */
 export class Decision {
   allowed!: boolean;
@@ -194,6 +207,10 @@ export class Decision {
   currency: string | null = null;
   replayed = false;
   status = "";
+  clamped = false;
+  requestedAmount: number | null = null;
+  effectiveAmount: number | null = null;
+  effectiveCap: number | null = null;
 
   constructor(init: Partial<Decision> & Pick<Decision, "allowed" | "reason" | "evidence">) {
     Object.assign(this, init);
@@ -231,6 +248,10 @@ export interface EvidenceRecordInit {
   currency?: string;
   status?: string;
   signature?: string;
+  // MMF v0.5 draft: set on a clamped DECISION/REPLAY record.
+  clamped?: boolean;
+  requestedAmount?: number | null;
+  effectiveCap?: number | null;
 }
 
 /**
@@ -257,6 +278,12 @@ export class EvidenceRecord {
   currency: string;
   status: string;
   signature: string;
+  // MMF v0.5 draft: set on a clamped DECISION/REPLAY record. `amount` is
+  // then the effective amount; the two below recover the request and the
+  // cap applied. All three stay unset on every other record.
+  clamped: boolean;
+  requestedAmount: number | null;
+  effectiveCap: number | null;
 
   constructor(init: EvidenceRecordInit) {
     this.mandateId = init.mandateId;
@@ -274,6 +301,9 @@ export class EvidenceRecord {
     this.currency = init.currency ?? "";
     this.status = init.status ?? "";
     this.signature = init.signature ?? "";
+    this.clamped = init.clamped ?? false;
+    this.requestedAmount = init.requestedAmount ?? null;
+    this.effectiveCap = init.effectiveCap ?? null;
   }
 
   /** Backward-compatible alias: advisory detail, falling back to the check ID. */
@@ -293,7 +323,7 @@ export class EvidenceRecord {
    * byte-identical across implementations.
    */
   canonicalPayload(): string {
-    return lpFields(
+    const fields = [
       this.event,
       this.txId,
       this.mandateId,
@@ -306,8 +336,16 @@ export class EvidenceRecord {
       this.status,
       this.reference || "",
       String(Math.floor(this.timestamp * 1000 + 0.5)),
-      this.prevHash,
-    );
+    ];
+    // MMF v0.5 draft: a clamped record inserts exactly three fields —
+    // "true", requested_amount, effective_cap — immediately before
+    // prev_hash. Records with clamped false serialize exactly as v0.3.24,
+    // so every existing record hash stays byte-identical.
+    if (this.clamped) {
+      fields.push("true", String(this.requestedAmount), String(this.effectiveCap));
+    }
+    fields.push(this.prevHash);
+    return lpFields(...fields);
   }
 
   get hash(): string {

@@ -37,13 +37,18 @@ import {
 } from "../src/index";
 
 const SPEC = path.resolve(__dirname, "../../../spec/vectors");
+const DRAFT = path.resolve(__dirname, "../../../spec/drafts/vectors");
 const load = (name: string) => JSON.parse(readFileSync(path.join(SPEC, name), "utf8"));
+const loadDraft = (name: string) => JSON.parse(readFileSync(path.join(DRAFT, name), "utf8"));
 
 const CORE = load("core.json").vectors;
 const DELEGATION = load("delegation.json").vectors;
 const LIFECYCLE = load("lifecycle.json").vectors;
-const EVIDENCE = load("evidence.json").vectors;
-const CREDENTIAL: any[] = load("credential.json");
+const EVIDENCE = [...load("evidence.json").vectors, ...loadDraft("clamp-evidence.json").vectors];
+const CREDENTIAL: any[] = [...load("credential.json"), ...loadDraft("clamp-credential.json").vectors];
+// MMF v0.5 draft vectors — this gate implements clamp, so every one MUST pass.
+const CLAMP_CORE = loadDraft("clamp-core.json").vectors;
+const CLAMP_DELEG = loadDraft("clamp-delegation.json").vectors;
 
 class UnavailableRegistry implements RevocationRegistry {
   isRevoked(): boolean {
@@ -60,6 +65,7 @@ function buildBounds(b: any): Bounds {
     velocityLimit: b.velocity_limit ?? 0,
     totalBudget: b.total_budget ?? null,
     budgetWindowDays: b.budget_window_days ?? 30,
+    clamp: b.clamp ?? false,
   });
 }
 
@@ -112,8 +118,35 @@ const FIELD: Record<string, string> = {
   tx_id: "txId",
   mandate_id: "mandateId",
   prev_hash: "prevHash",
+  requested_amount: "requestedAmount",
+  effective_amount: "effectiveAmount",
+  effective_cap: "effectiveCap",
 };
 const field = (rec: any, k: string) => rec[FIELD[k] ?? k];
+
+// Expect keys on a tx step -> Decision properties (snake_case in vectors).
+const DEC: Record<string, string> = {
+  requested_amount: "requestedAmount",
+  effective_amount: "effectiveAmount",
+  effective_cap: "effectiveCap",
+};
+const decisionGot = (d: any): Record<string, unknown> => ({
+  allowed: d.allowed,
+  check: d.check,
+  replayed: d.replayed,
+  status: d.status,
+  clamped: d.clamped,
+  requestedAmount: d.requestedAmount,
+  effectiveAmount: d.effectiveAmount,
+  effectiveCap: d.effectiveCap,
+});
+const assertDecision = (d: any, expect: any, vid: string) => {
+  const got = decisionGot(d);
+  for (const [k, val] of Object.entries(expect)) {
+    if (k === "record" || k === "error") continue;
+    assert.equal(got[DEC[k] ?? k], val, `${vid}: ${k} (${d.reason})`);
+  }
+};
 
 for (const v of CORE) {
   test(`core ${v.id}: ${v.desc}`, () => {
@@ -276,6 +309,9 @@ for (const v of EVIDENCE) {
         detail: r.detail,
         reference: r.reference,
         prevHash: prev,
+        clamped: r.clamped,
+        requestedAmount: r.requested_amount,
+        effectiveCap: r.effective_cap,
       });
       assert.equal(rec.canonicalPayload(), v.expect[i].payload, `${v.id}: payload`);
       assert.equal(rec.hash, v.expect[i].hash, `${v.id}: hash`);
@@ -300,6 +336,7 @@ for (const v of CREDENTIAL) {
       velocityLimit: b.velocity_limit,
       totalBudget: b.total_budget,
       budgetWindowDays: b.budget_window_days,
+      clamp: b.clamp ?? false,
     });
     const m = new Mandate(i.principal, i.agent, bounds, {
       mandateId: i.mandate_id,
@@ -319,6 +356,7 @@ for (const v of CREDENTIAL) {
         String(bounds.velocityLimit),
         bounds.totalBudget === null ? "" : String(bounds.totalBudget),
         String(bounds.budgetWindowDays),
+        ...(bounds.clamp ? ["true"] : []),
       ),
       "utf8",
     );
@@ -345,5 +383,81 @@ for (const v of CREDENTIAL) {
     const sk = privateKeyFromSeedHex(v.seed_hex);
     assert.equal(publicKeyHex(sk), v.public_key_hex);
     assert.equal(signHex(sk, payload), exp.signature);
+  });
+}
+
+// ---- MMF v0.5 draft: clamp vectors ----------------------------------------
+
+for (const v of CLAMP_CORE) {
+  test(`clamp ${v.id}: ${v.desc}`, () => {
+    const m = buildMandate(v.mandate);
+    const log = new EvidenceLog();
+    for (const step of v.steps) {
+      const expect = step.expect;
+      if ("tx" in step) {
+        const d = run(m, step.tx, log);
+        assertDecision(d, expect, v.id);
+        for (const [k, val] of Object.entries(expect.record ?? {})) {
+          assert.equal(field(log.records.at(-1), k), val, `${v.id}: record.${k}`);
+        }
+        continue;
+      }
+      const before = log.records.length;
+      try {
+        let tx;
+        if ("claim" in step) {
+          const c = step.claim;
+          tx = claim(m, c.tx_id, c.payee, c.amount, c.currency, {
+            evidenceLog: log,
+            at: step.at,
+          });
+        } else if ("settle" in step) {
+          tx = settle(m, step.settle, { evidenceLog: log, at: step.at });
+        } else {
+          tx = void_(m, step.void, { evidenceLog: log, at: step.at });
+        }
+        assert.ok(!expect.error, `${v.id}: expected rejection`);
+        assert.equal(tx.status, expect.status);
+      } catch (e) {
+        assert.ok(e instanceof LifecycleError, `${v.id}: unexpected error ${e}`);
+        assert.ok(expect.error, `${v.id}: unexpected rejection`);
+        assert.equal(log.records.length, before + 1);
+        const rec = log.records.at(-1)!;
+        assert.equal(rec.event, "REJECTED");
+        if ("check" in expect) assert.equal(rec.check, expect.check);
+      }
+    }
+    if ("events" in v) {
+      assert.deepEqual(
+        log.records.map((r) => r.event),
+        v.events,
+      );
+    }
+    assert.ok(log.verifyChain());
+  });
+}
+
+for (const v of CLAMP_DELEG) {
+  test(`clamp ${v.id}: ${v.desc}`, () => {
+    const mandates: Record<string, MandateT> = {
+      parent: buildMandate({ bounds: v.parent, issued_at: 0 }),
+    };
+    const log = new EvidenceLog();
+    for (const step of v.steps) {
+      if ("delegate" in step) {
+        const source = mandates[step.from ?? "parent"];
+        const bounds = buildBounds(step.bounds);
+        if (step.expect === "invalid") {
+          assert.throws(() => delegate(source, step.delegate, bounds, 1000));
+        } else {
+          mandates[step.delegate] = delegate(source, step.delegate, bounds, 1000);
+        }
+      } else {
+        const tx = step.tx;
+        const d = run(mandates[tx.as], tx, log);
+        assertDecision(d, step.expect, v.id);
+      }
+    }
+    assert.ok(log.verifyChain());
   });
 }
