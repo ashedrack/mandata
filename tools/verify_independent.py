@@ -608,7 +608,8 @@ def main() -> int:
                  + len(load(SPEC / "lifecycle.json")) + len(load(DRAFT / "clamp-core.json"))
                  + len(load(DRAFT / "clamp-delegation.json")))
         neg = sum(1 for f in CRED_FILES for v in load(f) if "credential" in v)
-        print(f"DECISION VECTORS: {total - len(fails) + neg}/{total + neg} pass")
+        print(f"DECISION VECTORS: {total - len(fails) + neg}/{total + neg} pass "
+              f"({total} JSON decision vectors + {neg} credential-gate verdicts)")
         for vid, msgs in sorted(fails.items()):
             for m in msgs:
                 print(f"  FAIL {vid}: {m}")
