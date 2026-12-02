@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Independent MMF conformance verification — same-methodology harness.
 
 Reproduces the review protocol used on issue #33 so a second harness run can
@@ -238,7 +237,9 @@ def b_days(i: dict) -> int:
 # Part 2 — decision vector runner (uses the reference gate)
 # =====================================================================
 
-from mandata import (  # noqa: E402
+import importlib
+
+from mandata import (
     Bounds,
     EvidenceLog,
     InMemoryRegistry,
@@ -246,10 +247,9 @@ from mandata import (  # noqa: E402
     Mandate,
     delegate,
 )
-import importlib  # noqa: E402
 
 E = importlib.import_module("mandata.enforce")  # module, not the shadowed function
-from mandata.credentials import Credential, verify_credential  # noqa: E402
+from mandata.credentials import Credential, verify_credential
 
 DECISION_KEYS = {
     "allowed", "check", "status", "replayed",
@@ -497,7 +497,7 @@ def mutated_gate(sites: list[tuple[str, str, str]]) -> dict:
         mutated[func] = src.replace(old, new, 1)
     for fname in dict.fromkeys([*mutated, "enforce", "claim", "settle", "void"]):
         src = mutated.get(fname) or inspect.getsource(getattr(E, fname))
-        exec(textwrap.dedent(src), g)
+        exec(textwrap.dedent(src), g)  # noqa: S102 - intentional: mutated gate in isolated namespace
     return g
 
 
@@ -559,14 +559,14 @@ DECISION_MUTATIONS = [
     ("replay_rereserves",
      [("enforce",
        'detail, event = f"idempotent replay of {tx_id} ({prior.status})", "REPLAY"',
-       'detail, event = f"idempotent replay of {tx_id} ({prior.status})", "REPLAY"\n'
-       '            for _n in chain: (store or _n._state).record(_n.mandate_id, at, prior.authorized_amount or 0, tx_id)')],
+       ('detail, event = f"idempotent replay of {tx_id} ({prior.status})", "REPLAY"\n'
+        '            for _n in chain: (store or _n._state).record(_n.mandate_id, at, prior.authorized_amount or 0, tx_id)'))],
      "an idempotent replay reserves its amount a second time"),
     ("conflict_overwrites",
      [("enforce",
        'detail = f"tx_id {tx_id} was already used for a different request"',
-       'detail = f"tx_id {tx_id} was already used for a different request"\n'
-       '            ledger.put_tx(TxRecord(tx_id, mandate.mandate_id, payee, stored_amount, currency, allowed, check, status))')],
+       ('detail = f"tx_id {tx_id} was already used for a different request"\n'
+        '            ledger.put_tx(TxRecord(tx_id, mandate.mandate_id, payee, stored_amount, currency, allowed, check, status))'))],
      "a conflicting retry overwrites the stored request"),
     ("leaf_velocity_only",
      [("_evaluate",
