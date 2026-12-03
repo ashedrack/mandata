@@ -1,7 +1,7 @@
 # MMF v0.5 DRAFT: optional clamp to cap
 
 **Status:** DRAFT proposal for discussion in
-[#33](https://github.com/ashedrack/mandata/issues/33). Not normative. Nothing
+[#33](https://github.com/mandataformat/mandata/issues/33). Not normative. Nothing
 here changes MMF v0.3.24 until the shape below is agreed and merged. The
 reference implementation does not implement it yet.
 

@@ -2,7 +2,7 @@
 
 Clarifications of spec intent raised by independent conformance runs. These
 entries interpret the existing text; they change no normative requirement.
-Filed from [ashedrack/mandata#32](https://github.com/ashedrack/mandata/issues/32).
+Filed from [ashedrack/mandata#32](https://github.com/mandataformat/mandata/issues/32).
 
 ## Check-ids are broad buckets, not 1:1 deny reasons
 
@@ -65,4 +65,4 @@ Rejecting an over-cap request vs clamping it to the cap are different
 verdicts: the clamped spend is a new transaction with a different amount
 and evidence trail. A clamp cannot PASS a vector that expects `invalid` —
 it is an alternative enforcement semantics tracked as a v0.5 candidate in
-[ashedrack/mandata#33](https://github.com/ashedrack/mandata/issues/33).
+[ashedrack/mandata#33](https://github.com/mandataformat/mandata/issues/33).

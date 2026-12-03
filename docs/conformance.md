@@ -109,7 +109,7 @@ FAQ so the next implementation does not have to ask.
 
 A worked example of a full independent run, including the classification
 table and the spec questions it raised, is at
-[issue #32](https://github.com/ashedrack/mandata/issues/32).
+[issue #32](https://github.com/mandataformat/mandata/issues/32).
 
 ## Reporting
 

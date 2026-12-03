@@ -14,7 +14,7 @@ Thanks for your interest in contributing. Mandata is young — the best way in i
 ## Setup
 
 ```bash
-git clone https://github.com/ashedrack/mandata.git
+git clone https://github.com/mandataformat/mandata.git
 cd mandata
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"

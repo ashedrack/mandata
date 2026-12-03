@@ -1,6 +1,6 @@
 # Mandata
 
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/ashedrack/mandata/badge)](https://securityscorecards.dev/viewer/?uri=github.com/ashedrack/mandata)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/mandataformat/mandata/badge)](https://securityscorecards.dev/viewer/?uri=github.com/mandataformat/mandata)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24247673.svg)](https://doi.org/10.5281/zenodo.24247673)
 
 **The mandate toolkit for agent-initiated payments.**
@@ -122,7 +122,7 @@ This project is the open-source implementation arm of two papers by the author:
 
 ## Contributing
 
-We welcome contributors — see [CONTRIBUTING.md](CONTRIBUTING.md). Good entry points are labelled [`good first issue`](https://github.com/ashedrack/mandata/labels/good%20first%20issue).
+We welcome contributors — see [CONTRIBUTING.md](CONTRIBUTING.md). Good entry points are labelled [`good first issue`](https://github.com/mandataformat/mandata/labels/good%20first%20issue).
 
 ## License
 

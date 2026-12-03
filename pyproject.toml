@@ -19,8 +19,8 @@ classifiers = [
 dependencies = ["pynacl>=1.5"]
 
 [project.urls]
-Homepage = "https://github.com/ashedrack/mandata"
-Documentation = "https://github.com/ashedrack/mandata/tree/main/docs"
+Homepage = "https://github.com/mandataformat/mandata"
+Documentation = "https://github.com/mandataformat/mandata/tree/main/docs"
 
 [tool.setuptools.packages.find]
 where = ["src"]

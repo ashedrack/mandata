@@ -17,11 +17,11 @@
   "author": "Shedrack Chiedozie Aji <shedrack.aji@doztra.ai>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ashedrack/mandata.git",
+    "url": "https://github.com/mandataformat/mandata.git",
     "directory": "ts"
   },
   "homepage": "https://doztra.ai/mandata",
-  "bugs": "https://github.com/ashedrack/mandata/issues",
+  "bugs": "https://github.com/mandataformat/mandata/issues",
   "keywords": [
     "mandate",
     "mmf",
