@@ -7,7 +7,7 @@ trail, `claim()`/`settle()`/`void()` cover the settlement lifecycle.
 
 ## Install
 
-    npm install @ashedrack/mandata
+    npm install @mandataformat/mandata
 
 ## Status
 
