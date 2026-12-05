@@ -78,7 +78,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the full model, [`docs/ma
 - [x] **v0.1** — Mandate model, bounds enforcement, evidence chain (Python)
 - [x] Credential signing (Ed25519) + verification API
 - [x] Revocation registry (mandate kill-switch at transaction speed)
-- [x] AP2 / x402 / LangChain adapter layer
+- [x] AP2 / x402 / LangChain adapter layer ([docs/integrations.md](docs/integrations.md))
 - [x] Multi-hop delegation (agent → sub-agent mandate weakening)
 - [x] **v0.3** — [MMF-v0.2](spec/mmf-v0.2.md): credential-bound gate, chain-wide delegation enforcement, fail-closed registry, canonical evidence hashing, 43 conformance vectors
 - [x] **v0.4** — [MMF-v0.3](spec/mmf-v0.3.md): integer minor-unit amounts, `tx_id` idempotency, authorize/settle/void lifecycle, payee binding in adapters, gate-signed evidence, cross-process serializable SQLite store, 58 conformance vectors

@@ -9,6 +9,7 @@ Where to start depends on what you are trying to do.
 3. [examples/basic_usage.py](../examples/basic_usage.py) shows the smallest complete flow: issue a mandate, enforce a transaction, read the decision.
 4. [examples/end_to_end.py](../examples/end_to_end.py) walks a full authorize, claim, settle cycle in one process.
 5. [examples/demo_app.py](../examples/demo_app.py) runs a simulated deployment over real HTTP: registry service, mock payment rail, delegation, revocation, and a full evidence audit at the end. Standard library only.
+6. [docs/integrations.md](integrations.md) shows how to gate LangChain tools, x402 requirements, AP2 mandates, and how to run the gate as an MCP server.
 
 ## I want to understand the model
 
