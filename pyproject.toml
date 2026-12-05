@@ -19,8 +19,10 @@ classifiers = [
 dependencies = ["pynacl>=1.5"]
 
 [project.urls]
-Homepage = "https://github.com/mandataformat/mandata"
-Documentation = "https://github.com/mandataformat/mandata/tree/main/docs"
+Homepage = "https://mandataformat.dev"
+Documentation = "https://mandataformat.dev"
+Repository = "https://github.com/mandataformat/mandata"
+Issues = "https://github.com/mandataformat/mandata/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -20,7 +20,7 @@
     "url": "https://github.com/mandataformat/mandata.git",
     "directory": "ts"
   },
-  "homepage": "https://doztra.ai/mandata",
+  "homepage": "https://mandataformat.dev",
   "bugs": "https://github.com/mandataformat/mandata/issues",
   "keywords": [
     "mandate",
