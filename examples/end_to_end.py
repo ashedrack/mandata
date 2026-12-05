@@ -10,6 +10,7 @@ from mandata import (
     EvidenceLog,
     InMemoryRegistry,
     Mandate,
+    claim,
     enforce,
     from_minor,
     settle,
@@ -48,6 +49,15 @@ class ShoppingAgent:
             currency="GBP",
         )
         if d.binds(payee, amount):
+            claim(
+                self.mandate,
+                tx_id,
+                payee,
+                amount,
+                currency="GBP",
+                evidence_log=self.log,
+                registry=self.registry,
+            )
             receipt = MockRail.settle(payee, amount)
             settle(self.mandate, tx_id, evidence_log=self.log)
             return receipt

@@ -23,7 +23,14 @@ mandate = Mandate(
 for i, (payee, amount) in enumerate(
     [("store.example", "49.99"), ("store.example", "600.00"), ("evil.example", "10.00")]
 ):
-    d = enforce(mandate, payee, to_minor(amount, "GBP"), evidence_log=log, tx_id=f"order-{i}")
+    d = enforce(
+        mandate,
+        payee,
+        to_minor(amount, "GBP"),
+        currency="GBP",
+        evidence_log=log,
+        tx_id=f"order-{i}",
+    )
     status = "ALLOWED" if d.allowed else "REJECTED"
     print(f"{status:8} {payee:20} £{amount:>8}  [{d.check}] ({d.reason})")
 
